@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepositoryUrl = "https://github.com/moulwyse/lattice.git"
-$DefaultRef = "v2.1.0"
+$DefaultRef = "v2.1.1"
 if (-not $Ref) { $Ref = if ($env:LATTICE_REF) { $env:LATTICE_REF } else { $DefaultRef } }
 if (-not $InstallDir -and $env:LATTICE_INSTALL_DIR) { $InstallDir = $env:LATTICE_INSTALL_DIR }
 

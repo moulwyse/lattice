@@ -9,7 +9,7 @@
   <a href="https://github.com/moulwyse">github.com/moulwyse</a> · <a href="../SUPPORT.md">Support</a>
 </p>
 
-<p align="center"><em>Technical report · Lattice v2.1.0 · November 2026</em></p>
+<p align="center"><em>Technical report · Lattice v2.1.1 · December 2026</em></p>
 
 <p align="center">
   <a href="https://github.com/moulwyse/lattice/actions/workflows/ci.yml"><img src="https://github.com/moulwyse/lattice/actions/workflows/ci.yml/badge.svg" alt="Build and test"></a>
@@ -406,7 +406,7 @@ is designed to answer.
 @software{moulwyse2026lattice,
   author  = {Moulwyse},
   title   = {Lattice: Capability-Scoped Context and Fingerprint-Verified Patching for Coding Agents},
-  version = {2.1.0},
+  version = {2.1.1},
   year    = {2026},
   url     = {https://github.com/moulwyse/lattice},
   license = {Apache-2.0}
@@ -423,7 +423,7 @@ Requires [Git](https://git-scm.com/downloads) and Node.js `20.19+` or
 `22.12+`. No API key is needed to install or self-test.
 
 ```sh
-npm install --global https://github.com/moulwyse/lattice/releases/download/v2.1.0/lattice-v2-2.1.0.tgz
+npm install --global https://github.com/moulwyse/lattice/releases/download/v2.1.1/lattice-v2-2.1.1.tgz
 lattice doctor --workspace .
 lattice benchmark --worker mock        # expect: Status: passed
 ```

@@ -9,7 +9,7 @@ log_fail() { printf "\033[31m✖\033[0m %s\n" "$1"; exit 1; }
 REPOSITORY_URL="https://github.com/moulwyse/lattice.git"
 # Release tag to install by default; `curl ... | bash` users can set LATTICE_REF
 # to another tag or to `main` for unreleased code.
-DEFAULT_REF="v2.1.0"
+DEFAULT_REF="v2.1.1"
 REF="${LATTICE_REF:-$DEFAULT_REF}"
 
 log_step "Checking environment prerequisites..."

@@ -8,6 +8,20 @@ intends to use semantic versioning after the first public release.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-07
+
+### Fixed
+
+- Preserve initial context pages when a full-file context fault exceeds the token budget and falls back to a slice, expand slices symmetrically around the best-matching line, deduplicate mirror `.ts`/`.js` files without suppressing unrelated files sharing a basename across directories, and support Unicode terms in task criteria and relevance ranking.
+- Capture the transaction `git diff` before running verification commands so test or build side effects never leak into the applied patch.
+- Report `status: 'failed'` and `failureStage: 'apply'` when `applyVerifiedPatch` fails instead of returning `passed` with exit code `0`.
+- Enforce `.latticeignore` rules in both Git and non-Git indexing, skip deleted working-tree files before `git hash-object --stdin-paths` batching, and handle corrupted verified-patch cache files cleanly while skipping cache writes under `--no-verified-cache`.
+- Check metadata directory symlinks before `mkdirSync` in `core.ts` and `sidecar.ts`, reject watch-flagged script bodies from the verification allowlist, avoid false `high`-risk classification on `author`, and wrap dangling create-path parents in `PatchLoweringError`.
+
+### Changed
+
+- Rewrote `README.md` with a benchmark-first Quick Start flow and archived the full technical report in `docs/whitepaper.md`.
+
 ## [2.1.0] - 2026-09-24
 
 ### Changed
@@ -341,7 +355,8 @@ previous Claude Code Beta prerelease.
 - Other provider adapters are not included.
 - Public CLI, MCP, and persistence compatibility is not stable before 1.0.
 
-[Unreleased]: https://github.com/moulwyse/lattice/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/moulwyse/lattice/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/moulwyse/lattice/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/moulwyse/lattice/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/moulwyse/lattice/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/moulwyse/lattice/compare/v1.0.0...v2.0.0

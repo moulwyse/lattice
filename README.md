@@ -52,7 +52,7 @@ In the cleanest like-for-like paired run (`Claude Opus 5.5 / high` on `fixtures/
 Requires Git and Node.js `20.19+` or `22.12+`.
 
 ```sh
-npm install --global https://github.com/moulwyse/lattice/releases/download/v2.1.0/lattice-v2-2.1.0.tgz
+npm install --global https://github.com/moulwyse/lattice/releases/download/v2.1.1/lattice-v2-2.1.1.tgz
 lattice doctor --workspace .
 lattice benchmark --worker mock        # expect: Status: passed
 ```

@@ -13,7 +13,7 @@ irm https://raw.githubusercontent.com/moulwyse/lattice/main/scripts/install.ps1 
 curl -fsSL https://raw.githubusercontent.com/moulwyse/lattice/main/scripts/install.sh | bash
 ```
 
-The installers install the latest release tag (currently `v2.1.0`) into
+The installers install the latest release tag (currently `v2.1.1`) into
 `%LOCALAPPDATA%\lattice-agent` or `~/.local/share/lattice-agent`, and move that
 checkout to the latest release when run again. Set `LATTICE_REF` to install a
 different tag, or `main` for unreleased code, and `LATTICE_INSTALL_DIR` to use
@@ -64,11 +64,11 @@ curl -fsSL https://raw.githubusercontent.com/moulwyse/lattice/main/scripts/insta
 ```
 
 Or install the prebuilt release package with npm. Installing straight from Git
-(`github:moulwyse/lattice#v2.1.0`) fails on npm 11 and later, because npm
+(`github:moulwyse/lattice#v2.1.1`) fails on npm 11 and later, because npm
 prepares a global Git dependency without the TypeScript build tools:
 
 ```sh
-npm install --global https://github.com/moulwyse/lattice/releases/download/v2.1.0/lattice-v2-2.1.0.tgz
+npm install --global https://github.com/moulwyse/lattice/releases/download/v2.1.1/lattice-v2-2.1.1.tgz
 ```
 
 Verify the command and run the no-model smoke test:

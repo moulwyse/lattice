@@ -36,7 +36,7 @@ The package is hosted as a GitHub Release asset. npm is only the local package
 installer; no npm account or login is required.
 
 ```sh
-npm install --global https://github.com/moulwyse/lattice/releases/download/v2.1.0/lattice-v2-2.1.0.tgz
+npm install --global https://github.com/moulwyse/lattice/releases/download/v2.1.1/lattice-v2-2.1.1.tgz
 lattice --version
 ```
 
