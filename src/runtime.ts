@@ -280,7 +280,7 @@ export async function runTask(requestedWorkspace: string, goal: string, options:
               controller.signal,
             ),
           );
-          if (cachedTransaction.status === 'passed') {
+          if (verifiedTaskStatus(cachedTransaction) === 'passed') {
             internalPatch = cached.internalPatch;
             transaction = cachedTransaction;
             metrics.verifiedPatchCacheHit = true;
@@ -440,16 +440,7 @@ export async function runTask(requestedWorkspace: string, goal: string, options:
       commandOutput,
     );
     const unresolvedCriteria = evidence.filter((item) => item.result !== 'passed');
-    result.status = verifiedTaskStatus(finalTransaction);
-    if (result.status === 'passed') {
-      machine.transition(
-        'PASSED',
-        `required verification passed; acceptance evidence ${evidence.length - unresolvedCriteria.length}/${evidence.length} attributed`,
-      );
-    } else {
-      result.failureStage = 'verification';
-      machine.transition('FAILED', 'required verification failed');
-    }
+    const verificationPassed = verifiedTaskStatus(finalTransaction) === 'passed';
     Object.assign(result, {
       task,
       contextSnapshotVersion: 1,
@@ -469,20 +460,48 @@ export async function runTask(requestedWorkspace: string, goal: string, options:
       threadId: worker?.threadId,
       elapsedMs: Date.now() - started,
     });
-    if (result.status === 'passed' && !metrics.verifiedPatchCacheHit) {
-      persistVerifiedPatch(workspace, cacheKey, finalPatch);
-      events.emit('cache.verified_patch_stored', 'Stored exact verified patch');
-    }
     result.applied = false;
-    if (result.status === 'passed' && options.apply) {
+    if (!verificationPassed) {
+      result.status = 'failed';
+      result.failureStage = 'verification';
+      machine.transition('FAILED', 'required verification failed');
+    } else if (options.apply) {
       try {
         await applyVerifiedPatch(workspace, finalPatch, finalTransaction.diff);
         result.applied = true;
-        events.emit('patch.applied', `Applied ${finalTransaction.changedFiles.length} verified file change(s)`);
+        result.status = 'passed';
+        machine.transition(
+          'PASSED',
+          `required verification passed; acceptance evidence ${evidence.length - unresolvedCriteria.length}/${evidence.length} attributed`,
+        );
+        events.emit(
+          'patch.applied',
+          `Applied ${finalTransaction.changedFiles.length} verified file change(s)`,
+        );
       } catch (error) {
-        result.applyError = error instanceof Error ? error.message : String(error);
-        events.emit('patch.apply_failed', result.applyError as string);
+        const message = error instanceof Error ? error.message : String(error);
+        result.applied = false;
+        result.applyError = message;
+        result.status = 'failed';
+        result.failureStage = 'apply';
+        result.error = message;
+        machine.transition('FAILED', `patch apply failed: ${message}`);
+        events.emit('patch.apply_failed', message);
       }
+    } else {
+      result.status = 'passed';
+      machine.transition(
+        'PASSED',
+        `required verification passed; acceptance evidence ${evidence.length - unresolvedCriteria.length}/${evidence.length} attributed`,
+      );
+    }
+    if (
+      result.status === 'passed' &&
+      options.useVerifiedCache !== false &&
+      !metrics.verifiedPatchCacheHit
+    ) {
+      persistVerifiedPatch(workspace, cacheKey, finalPatch);
+      events.emit('cache.verified_patch_stored', 'Stored exact verified patch');
     }
     session.threadId = worker?.threadId;
     saveSession(session);

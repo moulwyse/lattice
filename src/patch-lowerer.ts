@@ -93,7 +93,12 @@ function validateCreatePath(workspace: string, requested: string, metrics: Telem
   let parent = dirname(target);
   const root = resolve(workspace);
   while (parent.length > root.length && !lstatExists(parent)) parent = dirname(parent);
-  const relativeParent = relative(realpathSync.native(root), realpathSync.native(parent));
+  let relativeParent: string;
+  try {
+    relativeParent = relative(realpathSync.native(root), realpathSync.native(parent));
+  } catch {
+    reject(metrics, 'unsafe_destination', `create_file parent cannot be resolved: ${requested}`);
+  }
   if (relativeParent.startsWith('..') || isAbsolute(relativeParent)) {
     reject(metrics, 'unsafe_destination', `create_file parent escapes workspace: ${requested}`);
   }

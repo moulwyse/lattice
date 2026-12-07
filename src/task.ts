@@ -35,7 +35,7 @@ export function goalCriteria(goal: string) {
         .replace(/[.\s]+$/, '')
         .trim(),
     )
-    .filter((clause) => /[a-z0-9]{3,}/i.test(clause));
+    .filter((clause) => /[\p{L}\p{N}]{3,}/u.test(clause));
   const unique = [...new Set(clauses)];
   return unique.length > 0 ? unique : [goal.trim()];
 }
@@ -43,6 +43,8 @@ export function goalCriteria(goal: string) {
 const repositoryVerificationScript = /^(?:test|tests|check|lint|typecheck|type-check|build)(?::[\w:-]+)?$/;
 // Watch, dev-server and UI modes never exit on their own.
 const interactiveScript = /(?:^|[:-])(?:watch|dev|serve|server|start|ui|open|debug)(?:$|[:-])/;
+const interactiveScriptBody =
+  /(?:^|\s)(?:--watch|--ui|--serve|--open)\b|\b(?:nodemon|ts-node-dev|vite\s+dev|next\s+dev)\b/i;
 
 /**
  * Extend the static allowlist with the repository's own package scripts that
@@ -51,7 +53,12 @@ const interactiveScript = /(?:^|[:-])(?:watch|dev|serve|server|start|ui|open|deb
  */
 export function withRepositoryVerification(task: TaskIR, scripts: Record<string, string>) {
   const commands = Object.keys(scripts)
-    .filter((name) => repositoryVerificationScript.test(name) && !interactiveScript.test(name))
+    .filter(
+      (name) =>
+        repositoryVerificationScript.test(name) &&
+        !interactiveScript.test(name) &&
+        !interactiveScriptBody.test(scripts[name] ?? ''),
+    )
     .map((name) => `npm run ${name}`);
   task.allowedVerificationCommands = [
     ...new Set([...task.allowedVerificationCommands, ...commands]),
@@ -61,7 +68,9 @@ export function withRepositoryVerification(task: TaskIR, scripts: Record<string,
 
 export function compileTask(goal: string): TaskIR {
   const highRisk =
-    /\bauth|security|password|permission|migration|concurren|crypt|payment/i.test(goal);
+    /\b(?:auth(?:enticat|oriz|\b)|security|password|permission|migration|concurren|crypt|payment)/i.test(
+      goal,
+    );
   const lowRisk =
     !highRisk &&
     /\b(?:fix (?:a )?typo|format(?:ting)?|sort imports|update (?:the )?(?:readme|documentation))\b/i.test(

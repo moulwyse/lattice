@@ -74,6 +74,23 @@ describe('Task compiler', () => {
     expect(compileTask('Fix a typo in the README').risk).toBe('low');
     expect(compileTask('Rename a public authentication API').risk).toBe('high');
     expect(compileTask('Refactor the repository index').risk).toBe('medium');
+    expect(compileTask('Update author in package.json').risk).toBe('medium');
+  });
+
+  it('splits non-ASCII goals into clause criteria and excludes watch-flagged script bodies', () => {
+    const unicodeTask = compileTask(
+      'Исправить проверку токена; добавить тест и обновить документацию.',
+    );
+    expect(unicodeTask.acceptanceCriteria.map((criterion) => criterion.text)).toEqual([
+      'Исправить проверку токена',
+      'добавить тест и обновить документацию',
+    ]);
+    const verified = withRepositoryVerification(compileTask('Check types'), {
+      check: 'tsc --watch',
+      'test:unit': 'vitest run',
+    });
+    expect(verified.allowedVerificationCommands).not.toContain('npm run check');
+    expect(verified.allowedVerificationCommands).toContain('npm run test:unit');
   });
 });
 
@@ -273,6 +290,21 @@ describe('Terra repository index', () => {
     expect(index.scripts).toEqual({});
     expect(index.files.map((file) => file.path)).not.toContain('package.json');
   });
+
+  it('excludes files matching .latticeignore rules', async () => {
+    const repo = await repository({
+      '.latticeignore': '*.secret.js\nignored-dir/\n',
+      'src/keep.js': 'export const keep = true;\n',
+      'src/app.secret.js': 'export const secret = true;\n',
+      'ignored-dir/skip.js': 'export const skip = true;\n',
+    });
+    repositories.push(repo);
+    const index = await buildIndex(repo.path);
+    const paths = index.files.map((file) => file.path);
+    expect(paths).toContain('src/keep.js');
+    expect(paths).not.toContain('src/app.secret.js');
+    expect(paths).not.toContain('ignored-dir/skip.js');
+  });
 });
 
 describe('adaptive exact context packs', () => {
@@ -470,5 +502,48 @@ describe('Sol context kernel', () => {
     expect(kernel.initial()[0].path).toBe('src/token.js');
     kernel.resolve({ reason: 'Explicitly need audit', pathHint: 'src/audit.js' });
     expect(kernel.pages.map((page) => page.path)).toEqual(['src/audit.js']);
+  });
+
+  it('preserves initial context pages when a full-file fault exceeds token budget and falls back to a slice', async () => {
+    const hugeLines = [
+      'export function smallHelper() { return 1; }\n',
+      ...Array.from({ length: 450 }, (_, index) => `const fillerLine${index} = ${index};\n`),
+      'export function targetSymbol() { return 42; }\n',
+    ].join('');
+    const repo = await repository({
+      'src/small.js': 'export const small = 1;\n',
+      'src/huge.js': hugeLines,
+    });
+    repositories.push(repo);
+    const index = await buildIndex(repo.path);
+    const task = compileTask('Fix small');
+    task.budget.maxTokens = 2_000;
+    const kernel = new ContextKernel(repo.path, index, task);
+    kernel.initial();
+    expect(kernel.pages.map((page) => page.path)).toContain('src/small.js');
+
+    const loaded = kernel.resolve({
+      reason: 'Need targetSymbol from huge',
+      pathHint: 'src/huge.js',
+      symbol: 'targetSymbol',
+    });
+    expect(loaded.complete).toBe(false);
+    expect(kernel.pages.map((page) => page.path)).toContain('src/small.js');
+    expect(kernel.pages.map((page) => page.path)).toContain('src/huge.js');
+  });
+
+  it('does not suppress unrelated files with the same basename across directories', async () => {
+    const repo = await repository({
+      'package.json': JSON.stringify({ scripts: { test: 'node --test tests/*.test.js' } }),
+      'tests/alpha.test.js': "require('../src/a/index.js');\n",
+      'src/a/index.js': 'module.exports = { a: 1 };\n',
+      'src/b/index.ts': 'export const betaFeature = 2;\n',
+    });
+    repositories.push(repo);
+    const index = await buildIndex(repo.path);
+    const task = compileTask('Update betaFeature in index');
+    const selected = initialContextFiles(index, task).map(({ file }) => file.path);
+    expect(selected).toContain('src/a/index.js');
+    expect(selected).toContain('src/b/index.ts');
   });
 });

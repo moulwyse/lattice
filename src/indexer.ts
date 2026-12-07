@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, extname, join, relative } from 'node:path';
 import { execa } from 'execa';
 import { readFingerprintedFile } from './fingerprint.js';
-import { metadata, rawHash, safeReadPath, writeJson } from './core.js';
+import { metadata, rawHash, safePath, safeReadPath, writeJson } from './core.js';
 import type { FileRecord, Fingerprint, RepositoryIndex } from './types.js';
 
 /** Directory names that are never indexed (and never watched). */
@@ -151,18 +151,90 @@ export function isConfigPath(path: string) {
   );
 }
 
-function walk(root: string, base = root): string[] {
+function globToRegex(glob: string) {
+  let regex = '';
+  for (let i = 0; i < glob.length; i += 1) {
+    const char = glob[i];
+    if (char === '*') {
+      if (glob[i + 1] === '*') {
+        if (glob[i + 2] === '/') {
+          regex += '(?:.*/)?';
+          i += 2;
+        } else {
+          regex += '.*';
+          i += 1;
+        }
+      } else {
+        regex += '[^/]*';
+      }
+    } else if (char === '?') {
+      regex += '[^/]';
+    } else if (/[.+^${}()|[\]\\]/.test(char)) {
+      regex += `\\${char}`;
+    } else {
+      regex += char;
+    }
+  }
+  return regex;
+}
+
+/** Load optional `.latticeignore` rules from the workspace root. */
+function loadLatticeIgnore(workspace: string): (relPath: string) => boolean {
+  let content: string;
+  try {
+    content = readFileSync(safeReadPath(workspace, '.latticeignore'), 'utf8');
+  } catch {
+    return () => false;
+  }
+  const matchers: ((relPath: string, segments: string[]) => boolean)[] = [];
+  for (const rawLine of content.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const anchored = trimmed.startsWith('/');
+    const dirOnly = trimmed.endsWith('/');
+    const pattern = trimmed.replace(/^\/+/, '').replace(/\/+$/, '').replace(/^\.\//, '');
+    if (!pattern) continue;
+    const body = globToRegex(pattern);
+    if (!pattern.includes('/')) {
+      const segmentRegex = new RegExp(`^${body}$`);
+      matchers.push((_relPath, segments) =>
+        (dirOnly ? segments.slice(0, -1) : segments).some((segment) => segmentRegex.test(segment)),
+      );
+    } else {
+      const prefix = anchored ? '^' : '^(?:.*/)?';
+      const suffix = dirOnly ? '(?:/|$)' : '$';
+      const pathRegex = new RegExp(`${prefix}${body}${suffix}`);
+      matchers.push((relPath) => pathRegex.test(relPath));
+    }
+  }
+  if (matchers.length === 0) return () => false;
+  return (relPath: string) => {
+    const normalized = relPath.replaceAll('\\', '/');
+    const segments = normalized.split('/');
+    return matchers.some((match) => match(normalized, segments));
+  };
+}
+
+function walk(root: string, isIgnored: (relPath: string) => boolean, base = root): string[] {
   return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
     if (INDEX_IGNORED_DIRECTORIES.has(entry.name)) return [];
     const full = join(root, entry.name);
-    if (entry.isDirectory()) return walk(full, base);
-    if (!(extname(entry.name) in languages)) return [];
-    return [relative(base, full).replaceAll('\\', '/')];
+    const rel = relative(base, full).replaceAll('\\', '/');
+    if (entry.isDirectory()) {
+      if (isIgnored(`${rel}/`)) return [];
+      return walk(full, isIgnored, base);
+    }
+    if (isIgnored(rel) || !(extname(entry.name) in languages)) return [];
+    return [rel];
   });
 }
 
-async function repositoryPaths(workspace: string, git: boolean) {
-  if (!git) return walk(workspace).sort();
+async function repositoryPaths(
+  workspace: string,
+  git: boolean,
+  isIgnored: (relPath: string) => boolean,
+) {
+  if (!git) return walk(workspace, isIgnored).sort();
   const result = await execa(
     'git',
     ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -175,7 +247,8 @@ async function repositoryPaths(workspace: string, git: boolean) {
         .filter(Boolean)
         .map((path) => path.replaceAll('\\', '/'))
         .filter((path) => extname(path) in languages)
-        .filter((path) => !path.split('/').some((part) => INDEX_IGNORED_DIRECTORIES.has(part))),
+        .filter((path) => !path.split('/').some((part) => INDEX_IGNORED_DIRECTORIES.has(part)))
+        .filter((path) => !isIgnored(path)),
     ),
   ].sort();
 }
@@ -263,7 +336,8 @@ export async function buildIndex(workspace: string): Promise<RepositoryIndex> {
     : null;
   const files: FileRecord[] = [];
 
-  const paths = await repositoryPaths(workspace, git);
+  const isIgnored = loadLatticeIgnore(workspace);
+  const paths = await repositoryPaths(workspace, git, isIgnored);
   const tracked = git ? await trackedObjectIds(workspace) : new Map<string, string>();
 
   const readRecord = async (
@@ -274,8 +348,8 @@ export async function buildIndex(workspace: string): Promise<RepositoryIndex> {
     try {
       full = safeReadPath(workspace, path);
     } catch {
-      // Tracked symlinks/junctions may never expose content outside the
-      // repository through the index or MCP context bridge.
+      // Tracked symlinks/junctions (or unstaged deleted files) may never expose
+      // content outside the repository through the index or MCP context bridge.
       return undefined;
     }
     if (lstatSync(full).size > MAX_INDEXED_FILE_BYTES) return undefined;
@@ -307,7 +381,15 @@ export async function buildIndex(workspace: string): Promise<RepositoryIndex> {
   const concurrency = 4;
   for (let offset = 0; offset < paths.length; offset += batchSize) {
     const batch = paths.slice(offset, offset + batchSize);
-    const hashable = batch.filter((path) => tracked.has(path) && !/[\r\n]/.test(path));
+    const hashable = batch.filter((path) => {
+      if (!tracked.has(path) || /[\r\n]/.test(path)) return false;
+      try {
+        const stat = lstatSync(safePath(workspace, path));
+        return stat.isFile() && !stat.isSymbolicLink();
+      } catch {
+        return false;
+      }
+    });
     const hashed = git ? await workingObjectIds(workspace, hashable) : [];
     const workingIds = new Map(hashable.map((path, index) => [path, hashed[index] ?? null]));
     for (let start = 0; start < batch.length; start += concurrency) {

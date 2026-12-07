@@ -23,7 +23,7 @@ const contextRequestSchema = {
           pathHint: { type: 'string' },
           symbol: { type: 'string' },
         },
-        required: ['reason', 'pathHint', 'symbol'],
+        required: ['reason'],
         additionalProperties: false,
       },
     },

@@ -35,7 +35,7 @@ function contextTerms(task: TaskIR, focus?: string) {
   ]
     .join(' ')
     .toLowerCase()
-    .match(/[a-z_$][a-z0-9_$-]{2,}/g)
+    .match(/[\p{L}_$][\p{L}\p{N}_$-]{2,}/gu)
     ?.filter((term, index, all) => !stopWords.has(term) && all.indexOf(term) === index) ?? [];
 }
 
@@ -60,9 +60,7 @@ function exactContextSlice(content: string, task: TaskIR, focus?: string) {
   let end = bestLine + 1;
   let characters = lines[bestLine]?.length ?? 0;
   while (characters < TARGET_CONTEXT_SLICE_CHARACTERS && (start > 0 || end < lines.length)) {
-    const before = start > 0 ? lines[start - 1].length : Number.POSITIVE_INFINITY;
-    const after = end < lines.length ? lines[end].length : Number.POSITIVE_INFINITY;
-    if (before <= after) {
+    if (start > 0 && (end >= lines.length || bestLine - start <= end - 1 - bestLine)) {
       start -= 1;
       characters += lines[start].length;
     } else {
@@ -135,16 +133,15 @@ function relevanceTerms(task: TaskIR) {
   // counting each distinct term once keeps repeated words from dominating.
   const words =
     task.goal
-      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/([\p{Ll}\p{N}])([\p{Lu}])/gu, '$1 $2')
       .toLowerCase()
-      .match(/[a-z][a-z0-9_-]+/g) ?? [];
+      .match(/[\p{L}][\p{L}\p{N}_-]+/gu) ?? [];
   return [...new Set(words)].filter(
     (term) => term.length >= 3 && !relevanceStopWords.has(term),
   );
 }
 
-function relevance(file: FileRecord, task: TaskIR) {
-  const terms = relevanceTerms(task);
+function relevance(file: FileRecord, terms: readonly string[]) {
   const path = file.path.toLowerCase();
   return terms.reduce(
     (score, term) =>
@@ -170,9 +167,10 @@ export function repositoryMapForTask(
   grantedPaths: ReadonlySet<string>,
   maxCharacters = MAX_REPOSITORY_MAP_CHARACTERS,
 ) {
+  const terms = relevanceTerms(task);
   const ranked = index.files
     .filter((file) => !grantedPaths.has(file.path))
-    .map((file) => ({ file, score: relevance(file, task) }))
+    .map((file) => ({ file, score: relevance(file, terms) }))
     .sort((left, right) => right.score - left.score || left.file.path.localeCompare(right.file.path));
   const map: { path: string; symbols: string[] }[] = [];
   let characters = 2;
@@ -232,21 +230,21 @@ function mirrorKey(path: string) {
   return path.replace(/\.(?:[mc]?tsx?|[mc]?jsx?)$/, '');
 }
 
-function semanticStem(path: string) {
-  return posix.basename(mirrorKey(path)).toLowerCase();
-}
-
 export function initialContextFiles(index: RepositoryIndex, task: TaskIR) {
-  const nodeJavaScriptTests = Object.values(index.scripts).some((script) =>
-    /\bnode\s+--test\b/.test(script),
+  const terms = relevanceTerms(task);
+  const hasTsTestRunner = Object.values(index.scripts).some((script) =>
+    /\b(?:vitest|jest|tsx|ts-node|mocha)\b/.test(script),
   );
+  const nodeJavaScriptTests =
+    !hasTsTestRunner &&
+    Object.values(index.scripts).some((script) => /\bnode\s+--test\b/.test(script));
   const tests = index.files
     .filter(
       (file) =>
         file.isTest &&
         (!nodeJavaScriptTests || JAVASCRIPT_RUNTIME_EXTENSIONS.includes(extname(file.path))),
     )
-    .map((file) => ({ file, score: relevance(file, task) }))
+    .map((file) => ({ file, score: relevance(file, terms) }))
     .sort((left, right) => right.score - left.score || left.file.path.localeCompare(right.file.path));
   const relevantTests = tests.some((candidate) => candidate.score > 2)
     ? tests.filter((candidate) => candidate.score > 2)
@@ -255,14 +253,12 @@ export function initialContextFiles(index: RepositoryIndex, task: TaskIR) {
   const selected: { file: FileRecord; reason: string }[] = [];
   const selectedPaths = new Set<string>();
   const runtimeMirrorKeys = new Set<string>();
-  const runtimeStems = new Set<string>();
   const add = (file: FileRecord | undefined, reason: string) => {
     if (!file || selectedPaths.has(file.path)) return;
     selectedPaths.add(file.path);
     selected.push({ file, reason });
     if (JAVASCRIPT_RUNTIME_EXTENSIONS.includes(extname(file.path))) {
       runtimeMirrorKeys.add(mirrorKey(file.path));
-      runtimeStems.add(semanticStem(file.path));
     }
   };
 
@@ -291,17 +287,14 @@ export function initialContextFiles(index: RepositoryIndex, task: TaskIR) {
 
   const relevantRemaining = index.files
     .filter((file) => !selectedPaths.has(file.path))
-    .map((file) => ({ file, score: relevance(file, task) }))
+    .map((file) => ({ file, score: relevance(file, terms) }))
     .filter((candidate) => candidate.score > 0)
     .filter((candidate) => {
       const extension = extname(candidate.file.path);
-      if (
-        ['.ts', '.tsx'].includes(extension) &&
+      return !(
+        ['.ts', '.tsx', '.mts', '.cts'].includes(extension) &&
         runtimeMirrorKeys.has(mirrorKey(candidate.file.path))
-      ) {
-        return false;
-      }
-      return !runtimeStems.has(semanticStem(candidate.file.path));
+      );
     })
     .sort((left, right) => right.score - left.score || left.file.path.localeCompare(right.file.path));
   for (const candidate of relevantRemaining) {
@@ -333,30 +326,31 @@ export class ContextKernel {
 
   add(candidate: ContextPage) {
     if (this.pages.some((page) => page.id === candidate.id)) return;
-    if (candidate.complete !== false) {
-      this.pages = this.pages.filter(
-        (page) => page.path !== candidate.path || page.complete !== false,
-      );
-    }
-    this.pages.push(candidate);
+    const next =
+      candidate.complete !== false
+        ? this.pages.filter((page) => page.path !== candidate.path || page.complete !== false)
+        : [...this.pages];
+    next.push(candidate);
     while (
-      this.pages.length > this.task.budget.maxPages ||
-      this.pages.reduce((total, page) => total + page.estimatedTokens, 0) >
-        this.task.budget.maxTokens
+      next.length > this.task.budget.maxPages ||
+      next.reduce((total, page) => total + page.estimatedTokens, 0) > this.task.budget.maxTokens
     ) {
       if (candidate.reason.startsWith('initial:')) {
-        this.pages.splice(this.pages.indexOf(candidate), 1);
+        next.splice(next.indexOf(candidate), 1);
         break;
       }
-      const evict = this.pages
+      const evict = next
         .map((page, index) => ({ page, index }))
         .reverse()
         .find(({ page }) => page !== candidate && page.reason.startsWith('initial:'));
       if (!evict) {
-        this.pages.splice(this.pages.indexOf(candidate), 1);
+        next.splice(next.indexOf(candidate), 1);
         break;
       }
-      this.pages.splice(evict.index, 1);
+      next.splice(evict.index, 1);
+    }
+    if (next.includes(candidate)) {
+      this.pages = next;
     }
   }
 

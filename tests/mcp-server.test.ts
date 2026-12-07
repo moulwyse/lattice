@@ -422,13 +422,17 @@ describe('Lattice MCP server', () => {
       ],
     });
     expect(fake.ensure).toHaveBeenCalledTimes(1);
-    expect(fake.context).toHaveBeenCalledWith(fake.lease.state, {
-      leaseId: fake.lease.leaseId,
-      query: 'AuthService',
-      pathHint: 'src/auth/service.ts',
-      maxPages: 2,
-      maxBytes: 2_000,
-    });
+    expect(fake.context).toHaveBeenCalledWith(
+      fake.lease.state,
+      {
+        leaseId: fake.lease.leaseId,
+        query: 'AuthService',
+        pathHint: 'src/auth/service.ts',
+        maxPages: 2,
+        maxBytes: 2_000,
+      },
+      expect.any(AbortSignal),
+    );
     await bridge.close();
   });
 

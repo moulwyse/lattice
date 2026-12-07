@@ -49,16 +49,23 @@ export function verifiedPatchCacheKey(
 export function loadVerifiedPatch(workspace: string, key: string) {
   const path = pathFor(workspace, key);
   if (!existsSync(path)) return undefined;
-  const artifact = readJson<VerifiedPatchCacheArtifact>(path);
-  if (
-    artifact.schemaVersion !== 1 ||
-    artifact.providerProtocolVersion !== 5 ||
-    artifact.key !== key ||
-    artifact.internalPatch.schemaVersion !== 1
-  ) {
+  try {
+    const artifact = readJson<VerifiedPatchCacheArtifact>(path);
+    if (
+      !artifact ||
+      typeof artifact !== 'object' ||
+      artifact.schemaVersion !== 1 ||
+      artifact.providerProtocolVersion !== 5 ||
+      artifact.key !== key ||
+      !artifact.internalPatch ||
+      artifact.internalPatch.schemaVersion !== 1
+    ) {
+      return undefined;
+    }
+    return artifact;
+  } catch {
     return undefined;
   }
-  return artifact;
 }
 
 export function persistVerifiedPatch(

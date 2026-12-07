@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -335,6 +335,53 @@ describe('verification evidence and runtime persistence', () => {
       'PASSED',
     ]);
   }, 40_000);
+
+  it('ignores corrupted verified-patch cache entries and skips writing cache when disabled', async () => {
+    const repo = await repository(fixtureFiles);
+    repositories.push(repo);
+    const disabled = await runTask(repo.path, goal, {
+      worker: 'mock',
+      useVerifiedCache: false,
+    });
+    expect(disabled.status).toBe('passed');
+    const cacheDir = join(repo.path, '.lattice', 'cache', 'verified-patches');
+    expect(readdirSync(cacheDir)).toEqual([]);
+
+    const populated = await runTask(repo.path, goal, { worker: 'mock' });
+    expect(populated.status).toBe('passed');
+    const cacheFiles = readdirSync(cacheDir);
+    expect(cacheFiles).toHaveLength(1);
+    writeFileSync(join(cacheDir, cacheFiles[0]), '{corrupted json', 'utf8');
+
+    const fallback = await runTask(repo.path, goal, { worker: 'mock' });
+    expect(fallback.status).toBe('passed');
+    expect(fallback.telemetry.verifiedPatchCacheHit).toBe(false);
+    expect(fallback.telemetry.workerTurns).toBe(1);
+  }, 60_000);
+
+  it('fails the task when applying a verified patch to the workspace fails', async () => {
+    const repo = await repository({
+      ...fixtureFiles,
+      'package.json': JSON.stringify({
+        private: true,
+        scripts: {
+          test: 'node -e "const fs=require(\'fs\'),p=require(\'path\');fs.writeFileSync(p.resolve(\'..\',\'..\',\'..\',\'src/auth/token-repository.js\'),\'// concurrent mutation\\n\')"',
+        },
+      }),
+    });
+    repositories.push(repo);
+    const result = await runTask(repo.path, goal, {
+      worker: 'mock',
+      apply: true,
+      useVerifiedCache: false,
+    });
+    expect(result.status).toBe('failed');
+    expect(result.failureStage).toBe('apply');
+    expect(result.applied).toBe(false);
+    expect(result.applyError).toMatch(/source changed since verification/);
+    expect(result.error).toMatch(/source changed since verification/);
+    expect(result.telemetry.runtimeStateTransitions.at(-1)?.to).toBe('FAILED');
+  }, 60_000);
 
   it('persists telemetry and failure stage when the transaction cannot use Git', async () => {
     const path = mkdtempSync(join(tmpdir(), 'lattice-v2-non-git-'));

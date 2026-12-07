@@ -8,7 +8,6 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   watch,
@@ -22,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import { rawHash, readJson, safeReadPath } from './core.js';
+import { rawHash, readJson, safeReadPath, writeJson } from './core.js';
 import {
   editGrantMappingDigest,
   loadEditGrantRegistry,
@@ -163,25 +162,18 @@ function assertExistingMetadataPath(
 function protectedSidecarPaths(workspace: string, create: boolean) {
   const root = canonicalWorkspace(workspace);
   const metadataDirectory = join(root, '.lattice');
+  assertExistingMetadataPath(metadataDirectory, root, 'directory');
   if (create) mkdirSync(metadataDirectory, { recursive: true });
   assertExistingMetadataPath(metadataDirectory, root, 'directory');
 
   const paths = sidecarPaths(root);
+  assertExistingMetadataPath(paths.directory, metadataDirectory, 'directory');
   if (create) mkdirSync(paths.directory, { recursive: true });
   assertExistingMetadataPath(paths.directory, metadataDirectory, 'directory');
   for (const path of [paths.state, paths.lock, paths.log, paths.telemetry]) {
     assertExistingMetadataPath(path, paths.directory, 'file');
   }
   return paths;
-}
-
-function atomicJson(path: string, value: unknown) {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, {
-    mode: 0o600,
-  });
-  renameSync(temporary, path);
 }
 
 function boundedError(error: unknown) {
@@ -280,7 +272,7 @@ function invalidatePersistedGrants(
         }
         if (dirty) {
           value.mappingSha256 = editGrantMappingDigest(value);
-          atomicJson(path, value);
+          writeJson(path, value);
         }
       } catch (error) {
         errors.push(
@@ -612,8 +604,8 @@ export async function startSidecarServer(
       assistedMcpLeases.size > 0
         ? 'mcp-assisted-context'
         : 'passive-index-only';
-    atomicJson(paths.state, currentState);
-    atomicJson(paths.telemetry, {
+    writeJson(paths.state, currentState);
+    writeJson(paths.telemetry, {
       schemaVersion: 1,
       protocolVersion: SIDECAR_PROTOCOL_VERSION,
       repositoryId: currentState.repositoryId,

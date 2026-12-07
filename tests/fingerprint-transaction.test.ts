@@ -663,6 +663,42 @@ describe('Aegis transaction engine', () => {
     expect(readFileSync(join(repo.path, 'src/value.js'), 'utf8')).toBe('edited meanwhile\n');
   });
 
+  it('captures diff before verification so verification side effects do not leak into the patch', async () => {
+    const repo = await repository({
+      'package.json': JSON.stringify({
+        private: true,
+        scripts: {
+          test: 'node -e "require(\'fs\').writeFileSync(\'src/side-effect.js\', \'mutated-by-test\\n\')"',
+        },
+      }),
+      'src/value.js': 'old\n',
+      'src/side-effect.js': 'clean\n',
+    });
+    repositories.push(repo);
+    const before = await fingerprint(repo.path, 'src/value.js');
+    const result = await transact(
+      repo.path,
+      await internalPatch(
+        repo.path,
+        [
+          {
+            path: 'src/value.js',
+            operation: 'modify',
+            expectedFingerprint: before.value,
+            replacementContent: 'new\n',
+          },
+        ],
+        ['npm test'],
+      ),
+      ['npm test'],
+      telemetry(),
+    );
+    expect(result.status).toBe('passed');
+    expect(result.changedFiles).toEqual(['src/value.js']);
+    expect(result.diff).toContain('src/value.js');
+    expect(result.diff).not.toContain('src/side-effect.js');
+  });
+
   it('reports both identities, raw hashes, and lengths on a worktree mismatch', () => {
     expect(() =>
       assertMatchingWorktreeFingerprint(

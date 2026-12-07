@@ -101,12 +101,18 @@ function printChanges(result: {
 }) {
   const changedFiles = Array.isArray(result.changedFiles) ? (result.changedFiles as string[]) : [];
   if (changedFiles.length > 0) console.log(`Changed files: ${changedFiles.join(', ')}`);
+  if (typeof result.applyError === 'string') {
+    console.log(`Apply failed: ${result.applyError}`);
+    if (typeof result.unifiedDiff === 'string' && result.unifiedDiff) {
+      console.log(result.unifiedDiff);
+    }
+    return;
+  }
   if (result.status !== 'passed') return;
   if (result.applied === true) {
     console.log('Applied: verified patch written to the workspace');
   } else {
-    if (typeof result.applyError === 'string') console.log(`Apply failed: ${result.applyError}`);
-    else console.log('Applied: no (verification only)');
+    console.log('Applied: no (verification only)');
     if (typeof result.unifiedDiff === 'string' && result.unifiedDiff) {
       console.log(result.unifiedDiff);
     }
@@ -168,7 +174,7 @@ export async function executeRun(
     else {
       console.log('Manual handoff required.');
       console.log(`Request: ${state.requestPath}`);
-      console.log('Send this request to ChatGPT/Sol.');
+      console.log('Send this request to your model or agent.');
       console.log(`Save the returned canonical JSON as: ${state.responsePath}`);
       console.log(`Continue with: lattice continue ${state.taskId}`);
     }

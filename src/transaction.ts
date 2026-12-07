@@ -1,9 +1,11 @@
 import { dirname, join } from 'node:path';
 import {
+  closeSync,
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -302,12 +304,20 @@ export async function applyVerifiedPatch(
   }
   if (!diff.trim()) return;
   const patchFile = join(metadata(workspace), 'logs', `apply-${uid()}.patch`);
-  writeFileSync(patchFile, diff.endsWith('\n') ? diff : `${diff}\n`, 'utf8');
+  const payload = diff.endsWith('\n') ? diff : `${diff}\n`;
+  let created = false;
+  let descriptor: number | undefined;
   try {
+    descriptor = openSync(patchFile, 'wx', 0o600);
+    created = true;
+    writeFileSync(descriptor, payload, 'utf8');
+    closeSync(descriptor);
+    descriptor = undefined;
     await execa('git', ['apply', '--check', '--binary', patchFile], { cwd: workspace });
     await execa('git', ['apply', '--binary', patchFile], { cwd: workspace });
   } finally {
-    rmSync(patchFile, { force: true });
+    if (descriptor !== undefined) closeSync(descriptor);
+    if (created) rmSync(patchFile, { force: true });
   }
 }
 
@@ -444,6 +454,12 @@ export async function transact(
       }
     }
 
+    // Capture the patch diff before verification runs so side effects from tests
+    // or build scripts cannot leak into the returned or applied diff.
+    const diff = (
+      await execa('git', ['diff', '--no-ext-diff', '--binary'], { cwd: directory })
+    ).stdout;
+
     const verification: VerificationResult[] = [];
     onVerificationStart?.();
     const verificationStarted = Date.now();
@@ -480,9 +496,6 @@ export async function transact(
       }
     }
     metrics.verificationDurationMs = Date.now() - verificationStarted;
-    const diff = (
-      await execa('git', ['diff', '--no-ext-diff', '--binary'], { cwd: directory })
-    ).stdout;
     return {
       status: passed ? 'passed' : 'failed',
       worktree: directory,
