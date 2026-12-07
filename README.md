@@ -77,10 +77,6 @@ Prefer platform installers or building from source:
 
 ## How it works
 
-<p align="center">
-  <img src="docs/assets/lattice-flow.svg" alt="Lattice pipeline" width="760">
-</p>
-
 1. **Task compiler & budgeted context kernel.** A goal is compiled into acceptance criteria, invariants (`do not ...` / `preserve ...`), a risk class (`low`, `medium`, `high`), a budget (`12,000` context tokens, `20` pages, `3` context faults, `4` worker turns), and an allowlist of non-interactive verification scripts from `package.json`. Files are ranked lexically (`+8` path, `+5` symbol, `+2` reference, `+2` test prior), honoring `.gitignore` and `.latticeignore` without following symlinks out of the repo. Unseen files appear in a capped 12,000-character repo map; extra reads happen as bounded `context_request` faults.
 2. **Capability-scoped edit handles.** Editable context pages receive opaque handles (`E1`, `E2`, ...) bound to `(task, session, repository id, base commit, epoch, path, Git fingerprint, line range)` and protected by a SHA-256 registry digest. The model never passes a file path to modify or delete existing files:
    - `replace_text`: any editable handle (`oldContent` must match once inside the granted range)
