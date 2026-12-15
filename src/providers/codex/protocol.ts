@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { rawHash } from '../../core.js';
+import { isRecord, rawHash } from '../../core.js';
 import type { ProtocolTurnDiagnostics, WorkerResponse } from '../../types.js';
 
 const ContextRequestWireSchema = z
@@ -236,10 +236,6 @@ function describe(error: z.ZodError) {
       return `${issue.path.join('.') || '$'}:${expected}${received} ${issue.message}`.trim();
     })
     .join('; ');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function detectEnvelopeShape(value: unknown) {
