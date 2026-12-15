@@ -195,15 +195,34 @@ export async function readCodexRateLimits(
     [...target.prefixArguments, 'app-server', '--stdio'],
     { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true },
   );
+  const maxStderrBytes = 64 * 1024;
   let stderr = '';
   child.stderr.setEncoding('utf8');
-  child.stderr.on('data', (chunk) => {
-    stderr += chunk;
+  child.stderr.on('data', (chunk: string) => {
+    if (stderr.length < maxStderrBytes) {
+      stderr += chunk.slice(0, maxStderrBytes - stderr.length);
+    }
   });
   const pending = new Map<
     number,
     { resolve(value: unknown): void; reject(error: Error): void }
   >();
+  const rejectAll = (error: Error) => {
+    for (const waiter of pending.values()) waiter.reject(error);
+    pending.clear();
+  };
+  child.on('error', (error) => {
+    rejectAll(new Error(`Codex rate-limit process failed: ${error.message}`));
+  });
+  child.on('exit', (code, signal) => {
+    if (pending.size > 0) {
+      rejectAll(
+        new Error(
+          `Codex rate-limit process exited unexpectedly (code=${String(code)}, signal=${String(signal)}): ${stderr.trim()}`,
+        ),
+      );
+    }
+  });
   let nextId = 1;
   const lines = createInterface({ input: child.stdout });
   lines.on('line', (line) => {

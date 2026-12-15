@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { uid } from './core.js';
-import type { TaskIR } from './types.js';
+import type { Ecosystem, TaskIR } from './types.js';
 
 export const TaskSchema: z.ZodType<TaskIR> = z.object({
   schemaVersion: z.literal(2),
@@ -46,12 +46,31 @@ const interactiveScript = /(?:^|[:-])(?:watch|dev|serve|server|start|ui|open|deb
 const interactiveScriptBody =
   /(?:^|\s)(?:--watch|--ui|--serve|--open)\b|\b(?:nodemon|ts-node-dev|vite\s+dev|next\s+dev)\b/i;
 
+const ecosystemVerificationCommands: Record<Ecosystem, readonly string[]> = {
+  node: [],
+  python: [
+    'pytest',
+    'pytest -q',
+    'python -m pytest',
+    'python3 -m pytest',
+    'python -m unittest',
+  ],
+  go: ['go test ./...'],
+  rust: ['cargo test', 'cargo check'],
+};
+
 /**
  * Extend the static allowlist with the repository's own package scripts that
- * look like verification (`test`, `test:unit`, `lint`, `typecheck`, ...).
- * Script names come from the fresh index of package.json, never from the model.
+ * look like verification (`test`, `test:unit`, `lint`, `typecheck`, ...) plus
+ * safe non-interactive test runners for detected non-Node ecosystems.
+ * Script names and ecosystem markers come from the fresh repository index,
+ * never from the model.
  */
-export function withRepositoryVerification(task: TaskIR, scripts: Record<string, string>) {
+export function withRepositoryVerification(
+  task: TaskIR,
+  scripts: Record<string, string>,
+  ecosystems: readonly Ecosystem[] = [],
+) {
   const commands = Object.keys(scripts)
     .filter(
       (name) =>
@@ -60,8 +79,15 @@ export function withRepositoryVerification(task: TaskIR, scripts: Record<string,
         !interactiveScriptBody.test(scripts[name] ?? ''),
     )
     .map((name) => `npm run ${name}`);
+  const ecosystemCommands = ecosystems.flatMap(
+    (ecosystem) => ecosystemVerificationCommands[ecosystem] ?? [],
+  );
   task.allowedVerificationCommands = [
-    ...new Set([...task.allowedVerificationCommands, ...commands]),
+    ...new Set([
+      ...task.allowedVerificationCommands,
+      ...commands,
+      ...ecosystemCommands,
+    ]),
   ];
   return task;
 }
@@ -82,7 +108,8 @@ export function compileTask(goal: string): TaskIR {
     id: uid(),
     goal: goal.trim(),
     constraints: [],
-    invariants: goal.match(/do not [^.;]+|preserve [^.;]+/gi) || [],
+    invariants:
+      goal.match(/\b(?:do not|don't|must not|never|preserve)\s+[^.;]+/gi) || [],
     acceptanceCriteria: criteria.map((text, index) => ({
       id: `ac-${index + 1}`,
       text,

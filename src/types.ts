@@ -38,6 +38,8 @@ export type FileRecord = {
   isConfig: boolean;
 };
 
+export type Ecosystem = 'node' | 'python' | 'go' | 'rust';
+
 export type RepositoryIndex = {
   version: 2;
   workspace: string;
@@ -45,6 +47,7 @@ export type RepositoryIndex = {
   git: { available: boolean; branch: string | null; status: string[] };
   files: FileRecord[];
   scripts: Record<string, string>;
+  ecosystems?: Ecosystem[];
 };
 
 export type ContextPage = {

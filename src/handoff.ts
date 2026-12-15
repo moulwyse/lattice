@@ -112,7 +112,7 @@ export async function startHandoff(requestedWorkspace: string, goal: string) {
   const session = newSession(workspace, 'manual');
   const index = await buildIndex(workspace);
   if (index.files.length === 0) throw new Error('Fresh index contains zero source files.');
-  withRepositoryVerification(task, index.scripts);
+  withRepositoryVerification(task, index.scripts, index.ecosystems);
   const kernel = new ContextKernel(workspace, index, task);
   const pages = kernel.initial();
   const registry = await createEditGrantRegistry(
@@ -315,7 +315,12 @@ export async function continueHandoff(
       await applyVerifiedPatch(workspace, internalPatch, transaction.diff);
       result.applied = true;
     } catch (error) {
-      result.applyError = error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error ? error.message : String(error);
+      result.applied = false;
+      result.applyError = message;
+      result.status = 'failed';
+      result.failureStage = 'apply';
+      result.error = message;
     }
   }
   saveTask(workspace, result);

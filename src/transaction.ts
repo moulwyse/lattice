@@ -25,7 +25,13 @@ import {
   runManagedProcess,
   type ManagedProcessResult,
 } from './managed-process.js';
-import { metadata, safePath, uid } from './core.js';
+import {
+  assertParentWithinWorkspace,
+  lstatExists,
+  metadata,
+  safePath,
+  uid,
+} from './core.js';
 import type {
   ChangeOperation,
   Fingerprint,
@@ -292,9 +298,11 @@ export async function applyVerifiedPatch(
 ) {
   for (const change of patch.changes) {
     if (change.operation === 'create') {
-      if (existsSync(safePath(workspace, change.path))) {
+      const target = safePath(workspace, change.path);
+      if (lstatExists(target)) {
         throw new Error(`cannot apply: created path now exists: ${change.path}`);
       }
+      assertParentWithinWorkspace(workspace, target);
       continue;
     }
     const current = await fingerprint(workspace, change.path);
@@ -415,7 +423,8 @@ export async function transact(
 
       const target = safePath(directory, change.path);
       if (change.operation === 'create') {
-        if (existsSync(target)) throw new Error(`create target already exists: ${change.path}`);
+        if (lstatExists(target)) throw new Error(`create target already exists: ${change.path}`);
+        assertParentWithinWorkspace(directory, target);
         const ignored = await execa(
           'git',
           ['check-ignore', '-q', '--no-index', '--', change.path],

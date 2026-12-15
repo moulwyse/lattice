@@ -13,10 +13,28 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const uid = () => randomUUID();
 export const rawHash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function boundedError(error: unknown, maxLength = 500) {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/[\r\n]+/g, ' ').slice(0, maxLength);
+}
+
+export function lstatExists(path: string) {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function safePath(root: string, path: string) {
   if (isAbsolute(path) || path.replaceAll('\\', '/').split('/').includes('..')) {
@@ -34,9 +52,28 @@ export function safePath(root: string, path: string) {
   return full;
 }
 
-function canonicalPath(path: string) {
+export function canonicalPath(path: string) {
   const value = realpathSync.native(path);
   return process.platform === 'win32' ? value.toLowerCase() : value;
+}
+
+/**
+ * Verify that the nearest existing ancestor directory of `target` resolves
+ * strictly inside `workspace` (preventing creation through symlinked parents
+ * or dangling parent symlinks).
+ */
+export function assertParentWithinWorkspace(workspace: string, target: string) {
+  let parent = dirname(target);
+  const root = resolve(workspace);
+  while (parent.length > root.length && !lstatExists(parent)) {
+    const next = dirname(parent);
+    if (next === parent) break;
+    parent = next;
+  }
+  const rel = relative(realpathSync.native(root), realpathSync.native(parent));
+  if (rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error(`create parent escapes workspace: ${target}`);
+  }
 }
 
 /** Resolve a repository file for reading without following a symlink/junction outside the repository. */

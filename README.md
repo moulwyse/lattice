@@ -43,7 +43,7 @@ In the cleanest like-for-like paired run (`Claude Opus 5.5 / high` on `fixtures/
 
 **What these numbers do and do not mean:** every row is a single pair on a 5-file Node.js fixture (`fixtures/reset-token`). On a repo this small, the savings come from collapsing 8 agent exploration/edit/test turns into 1, not from compressing a massive codebase. The four `v1.0.0` runs gave the Lattice arm extra fixture-specific acceptance criteria that the plain arm did not receive, so only the `Opus 5.5` pair is strictly like-for-like. Full pre-registered protocol for larger evaluations: [docs/evaluation.md](docs/evaluation.md) and raw artifacts in [docs/evidence/](docs/evidence/README.md).
 
-**Reproducible without an API key:** `lattice benchmark --worker mock` executes the full state machine and worktree test transaction locally, and `npm run evidence:frontier` verifies `240/240` safety contract cases ([JSON](docs/evidence/economy-frontier.json)).
+**Reproducible without an API key:** `lattice benchmark --worker mock` executes the full state machine and worktree test transaction locally, `npm run evidence:frontier` verifies `240/240` safety contract cases ([JSON](docs/evidence/economy-frontier.json)), `npm run test:security` exhaustively checks all `256` (`16×16`) state transitions plus dangling-symlink/TOCTOU/injection defenses, `npm run benchmark:scaling` measures O(1) bounded context overhead from `10` to `1,000` files, and `npm run benchmark:swebench:smoke` validates the SWE-bench Lite predictions harness locally.
 
 ---
 
@@ -77,7 +77,7 @@ Prefer platform installers or building from source:
 
 ## How it works
 
-1. **Task compiler & budgeted context kernel.** A goal is compiled into acceptance criteria, invariants (`do not ...` / `preserve ...`), a risk class (`low`, `medium`, `high`), a budget (`12,000` context tokens, `20` pages, `3` context faults, `4` worker turns), and an allowlist of non-interactive verification scripts from `package.json`. Files are ranked lexically (`+8` path, `+5` symbol, `+2` reference, `+2` test prior), honoring `.gitignore` and `.latticeignore` without following symlinks out of the repo. Unseen files appear in a capped 12,000-character repo map; extra reads happen as bounded `context_request` faults.
+1. **Task compiler & budgeted context kernel.** A goal is compiled into acceptance criteria, invariants (`do not ...` / `don't ...` / `must not ...` / `never ...` / `preserve ...`), a risk class (`low`, `medium`, `high`), a budget (`12,000` context tokens, `20` pages, `3` context faults, `4` worker turns), and an allowlist of non-interactive verification commands derived from repository manifests (`package.json` scripts plus detected Python/`pytest`, Go, and Rust test runners). Files are ranked with token-boundary-aware lexical scoring (`+8` exact path token, `+5` exact symbol token, `+2` reference, `+2` test prior), honoring `.gitignore` and `.latticeignore` without following symlinks out of the repo. Unseen files appear in a capped 12,000-character repo map; extra reads happen as bounded `context_request` faults.
 2. **Capability-scoped edit handles.** Editable context pages receive opaque handles (`E1`, `E2`, ...) bound to `(task, session, repository id, base commit, epoch, path, Git fingerprint, line range)` and protected by a SHA-256 registry digest. The model never passes a file path to modify or delete existing files:
    - `replace_text`: any editable handle (`oldContent` must match once inside the granted range)
    - `replace_file`, `delete_file`: whole-file grants only
@@ -97,13 +97,14 @@ Every step moves through an explicit 16-state machine (`CREATED` -> `COMPILED` -
 | `manual` | available | File-based request/response handoff via operator |
 | `claude` | available | Claude Agent SDK (`0.3.281`), native tools disabled, empty MCP config |
 | `codex` | beta | Codex SDK (`0.153.4`), empty scratch dir, no user MCP servers, hooks, or plugins |
+| `openai-compat` | available | Zero-dependency Chat Completions client (OpenAI, OpenRouter, Gemini, Groq, vLLM, Ollama); no tools or filesystem access |
 
 ```text
-lattice run "<task>" --worker mock|manual|codex|claude [--no-apply] [--no-verified-cache]
+lattice run "<task>" --worker mock|manual|codex|claude|openai-compat [--model <id>] [--base-url <url>] [--no-apply] [--no-verified-cache]
 lattice continue <task-id>
 lattice handoff validate <task-id>
 lattice session new|show|reset
-lattice doctor | benchmark --worker mock
+lattice doctor | benchmark --worker mock|claude|codex|openai-compat
 lattice integration claude status|enable|disable
 lattice integration codex status|doctor|enable|disable
 lattice claude [--raw]

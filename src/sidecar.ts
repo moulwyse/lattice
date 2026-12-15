@@ -21,7 +21,14 @@ import { fileURLToPath } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import { rawHash, readJson, safeReadPath, writeJson } from './core.js';
+import {
+  boundedError,
+  canonicalPath,
+  rawHash,
+  readJson,
+  safeReadPath,
+  writeJson,
+} from './core.js';
 import {
   editGrantMappingDigest,
   loadEditGrantRegistry,
@@ -86,11 +93,6 @@ type RepositoryBinding = {
   workspace: string;
   repositoryId: string;
 };
-
-function canonicalPath(path: string) {
-  const value = realpathSync.native(path);
-  return process.platform === 'win32' ? value.toLowerCase() : value;
-}
 
 function canonicalWorkspace(workspace: string) {
   const root = realpathSync.native(resolve(workspace));
@@ -174,11 +176,6 @@ function protectedSidecarPaths(workspace: string, create: boolean) {
     assertExistingMetadataPath(path, paths.directory, 'file');
   }
   return paths;
-}
-
-function boundedError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.replace(/[\r\n]+/g, ' ').slice(0, 500);
 }
 
 function visibleState(state: SidecarState) {
@@ -733,7 +730,7 @@ export async function startSidecarServer(
         if (value.leaseId && !requestingLease) {
           throw new Error('unknown sidecar lease');
         }
-        if (!index) throw new Error('Terra index is still warming');
+        if (!index) throw new Error('Lattice index is still warming');
         const loaded = await contextPages(root, index, value);
         currentState.telemetry.bridgeRequestCount += 1;
         currentState.telemetry.contextBytesSupplied += loaded.bytesUsed;

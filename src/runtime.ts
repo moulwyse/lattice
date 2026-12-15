@@ -16,6 +16,10 @@ import {
   resolveCodexModelSettings,
   type ModelPolicy,
 } from './model-settings.js';
+import {
+  OpenAICompatibleWorker,
+  type OpenAICompatOptions,
+} from './openai-compat-worker.js';
 import { newSession, saveSession, saveTask, type TaskResult } from './persistence.js';
 import { WorkerProtocolError } from './protocol.js';
 import { repositoryRoot } from './repository.js';
@@ -42,8 +46,10 @@ import type {
 } from './types.js';
 
 export type RunOptions = {
-  worker: 'codex' | 'claude' | 'mock';
+  worker: 'codex' | 'claude' | 'openai-compat' | 'mock';
   model?: string;
+  baseUrl?: string;
+  apiKey?: string;
   reasoningEffort?: string;
   modelPolicy?: ModelPolicy;
   maxBudgetUsd?: number;
@@ -56,6 +62,8 @@ export type RunOptions = {
   apply?: boolean;
   /** Optional per-client overrides, used to isolate controlled benchmarks. */
   codexConfig?: CodexOptions['config'];
+  /** Optional custom options (e.g., injected fetchFn) for openai-compat tests. */
+  openAICompat?: OpenAICompatOptions;
 };
 
 type VerificationTest = { name: string; result: 'passed' | 'failed' };
@@ -198,8 +206,12 @@ export async function runTask(requestedWorkspace: string, goal: string, options:
     status: 'running',
     telemetry: metrics,
     worker: options.worker,
-    model: modelSettings?.model ?? null,
-    reasoningEffort: modelSettings?.reasoningEffort ?? null,
+    model: modelSettings?.model ?? options.openAICompat?.model ?? options.model ?? null,
+    reasoningEffort:
+      modelSettings?.reasoningEffort ??
+      options.openAICompat?.reasoningEffort ??
+      options.reasoningEffort ??
+      null,
     modelConfiguration:
       modelSettings === undefined
         ? null
@@ -224,7 +236,7 @@ export async function runTask(requestedWorkspace: string, goal: string, options:
     stage = 'index';
     const index = await timed(metrics, 'index', () => buildIndex(workspace));
     if (index.files.length === 0) throw new Error('Fresh index contains zero source files.');
-    withRepositoryVerification(task, index.scripts);
+    withRepositoryVerification(task, index.scripts, index.ecosystems);
     machine.transition('INDEXED');
     events.emit('index.completed', `Indexed ${index.files.length} files`);
 
@@ -307,10 +319,18 @@ export async function runTask(requestedWorkspace: string, goal: string, options:
             ? new ClaudeWorker(
                 modelSettings as ReturnType<typeof resolveClaudeModelSettings>,
               )
-            : new CodexWorker(
-                modelSettings as ReturnType<typeof resolveCodexModelSettings>,
-                options.codexConfig,
-              );
+            : options.worker === 'openai-compat'
+              ? new OpenAICompatibleWorker({
+                  baseUrl: options.baseUrl,
+                  apiKey: options.apiKey,
+                  model: options.model,
+                  reasoningEffort: options.reasoningEffort,
+                  ...options.openAICompat,
+                })
+              : new CodexWorker(
+                  modelSettings as ReturnType<typeof resolveCodexModelSettings>,
+                  options.codexConfig,
+                );
       const input = () => ({
         workspace,
         task,
@@ -522,8 +542,12 @@ export async function runTask(requestedWorkspace: string, goal: string, options:
     detachCancellation();
     await worker?.dispose?.().catch(() => undefined);
     result.lifecycleEvents = lifecycleEvents;
-    saveTask(workspace, result);
-    writeJson(join(metadata(workspace), 'logs', `${task.id}.json`), lifecycleEvents);
+    try {
+      saveTask(workspace, result);
+      writeJson(join(metadata(workspace), 'logs', `${task.id}.json`), lifecycleEvents);
+    } catch (persistError) {
+      if (result.status === 'passed') throw persistError;
+    }
     stopRecording();
   }
 }

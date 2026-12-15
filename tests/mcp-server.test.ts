@@ -411,7 +411,7 @@ describe('Lattice MCP server', () => {
     expect(result.isError).toBeUndefined();
     expect(value).toMatchObject({
       schemaVersion: 1,
-      source: 'terra-sidecar',
+      source: 'lattice-sidecar',
       bytesUsed: 28,
       pages: [
         {
@@ -690,7 +690,7 @@ describe('Lattice MCP server', () => {
       expect(result.isError).toBeUndefined();
       expect(value).toMatchObject({
         schemaVersion: 1,
-        source: 'terra-sidecar',
+        source: 'lattice-sidecar',
       });
       await bridge.close();
     });

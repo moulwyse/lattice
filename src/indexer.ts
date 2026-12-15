@@ -3,7 +3,7 @@ import { basename, extname, join, relative } from 'node:path';
 import { execa } from 'execa';
 import { readFingerprintedFile } from './fingerprint.js';
 import { metadata, rawHash, safePath, safeReadPath, writeJson } from './core.js';
-import type { FileRecord, Fingerprint, RepositoryIndex } from './types.js';
+import type { Ecosystem, FileRecord, Fingerprint, RepositoryIndex } from './types.js';
 
 /** Directory names that are never indexed (and never watched). */
 export const INDEX_IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
@@ -316,6 +316,32 @@ function recordFor(path: string, bytes: Buffer, fingerprint: Fingerprint): FileR
   };
 }
 
+function hasSafeFile(workspace: string, relativePath: string) {
+  try {
+    safeReadPath(workspace, relativePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function detectEcosystems(workspace: string, files: readonly FileRecord[]): Ecosystem[] {
+  const detected: Ecosystem[] = [];
+  if (hasSafeFile(workspace, 'package.json')) detected.push('node');
+  if (
+    hasSafeFile(workspace, 'pyproject.toml') ||
+    hasSafeFile(workspace, 'pytest.ini') ||
+    hasSafeFile(workspace, 'setup.cfg') ||
+    hasSafeFile(workspace, 'setup.py') ||
+    files.some((file) => file.language === 'python' && file.isTest)
+  ) {
+    detected.push('python');
+  }
+  if (hasSafeFile(workspace, 'go.mod')) detected.push('go');
+  if (hasSafeFile(workspace, 'Cargo.toml')) detected.push('rust');
+  return detected;
+}
+
 export async function buildIndex(workspace: string): Promise<RepositoryIndex> {
   const gitCheck = await execa('git', ['rev-parse', '--is-inside-work-tree'], {
     cwd: workspace,
@@ -414,6 +440,7 @@ export async function buildIndex(workspace: string): Promise<RepositoryIndex> {
   } catch {
     // A package manifest is optional.
   }
+  const ecosystems = detectEcosystems(workspace, files);
   const result: RepositoryIndex = {
     version: 2,
     workspace,
@@ -421,6 +448,7 @@ export async function buildIndex(workspace: string): Promise<RepositoryIndex> {
     git: { available: git, branch, status },
     files,
     scripts,
+    ecosystems,
   };
   writeJson(join(metadata(workspace), 'index', 'index.json'), result);
   return result;
