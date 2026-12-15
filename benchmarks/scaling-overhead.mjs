@@ -136,7 +136,9 @@ async function measureWorkspace(workspace, label, runWorktree) {
     }
   }
 
-  const repoMapChars = JSON.stringify(repoMap).length;
+  const repoMapChars = JSON.stringify(
+    repoMap.map((entry) => [entry.path, entry.symbols]),
+  ).length;
   const initialTokens = pages.reduce((sum, page) => sum + page.estimatedTokens, 0);
   const rawRepoChars = index.files.reduce((sum, file) => sum + file.size, 0);
 
@@ -152,7 +154,7 @@ async function measureWorkspace(workspace, label, runWorktree) {
     initialEstimatedTokens: initialTokens,
     repositoryMapEntries: repoMap.length,
     repositoryMapChars: repoMapChars,
-    mapCapRespected: repoMapChars <= MAX_REPOSITORY_MAP_CHARACTERS + 256,
+    mapCapRespected: repoMapChars <= MAX_REPOSITORY_MAP_CHARACTERS,
     tokenCapRespected: initialTokens <= task.budget.maxTokens,
     peakRssMb: Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(1)),
   };
