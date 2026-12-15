@@ -2,9 +2,11 @@ import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execa } from 'execa';
 import { bundledClaudeExecutable } from './claude-command.js';
+import { safeReadPath } from './core.js';
 import { resolveCodexModelSettings } from './model-settings.js';
 import { repositoryRoot } from './repository.js';
 import { compileTask, withRepositoryVerification } from './task.js';
+import type { Ecosystem } from './types.js';
 
 async function available(command: string, arguments_: string[], cwd?: string) {
   try {
@@ -68,6 +70,27 @@ export async function doctor(requestedWorkspace: string) {
     // A package manifest is optional.
   }
 
+  const hasSafe = (file: string) => {
+    try {
+      safeReadPath(workspace, file);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const ecosystems: Ecosystem[] = [];
+  if (hasSafe('package.json')) ecosystems.push('node');
+  if (
+    hasSafe('pyproject.toml') ||
+    hasSafe('pytest.ini') ||
+    hasSafe('setup.cfg') ||
+    hasSafe('setup.py')
+  ) {
+    ecosystems.push('python');
+  }
+  if (hasSafe('go.mod')) ecosystems.push('go');
+  if (hasSafe('Cargo.toml')) ecosystems.push('rust');
+
   return {
     workspace,
     node: {
@@ -104,10 +127,16 @@ export async function doctor(requestedWorkspace: string) {
         bundledExecutable: claude,
         available: claude !== null && existsSync(claude),
       },
+      openaiCompat: {
+        available: true,
+        configuredModel: process.env.LATTICE_OPENAI_MODEL ?? null,
+        configuredBaseUrl: process.env.LATTICE_OPENAI_BASE_URL ?? null,
+      },
     },
     writePermissions: writable,
     worktreeSupport: worktree?.exitCode === 0,
-    commandAllowlist: withRepositoryVerification(compileTask('doctor'), scripts)
+    ecosystems,
+    commandAllowlist: withRepositoryVerification(compileTask('doctor'), scripts, ecosystems)
       .allowedVerificationCommands,
     lineEndings: {
       autocrlf: autocrlf?.stdout || null,

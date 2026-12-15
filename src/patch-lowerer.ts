@@ -1,6 +1,11 @@
 import { dirname, isAbsolute, normalize, relative, resolve } from 'node:path';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { safePath, safeReadPath } from './core.js';
+import { readFileSync } from 'node:fs';
+import {
+  assertParentWithinWorkspace,
+  lstatExists,
+  safePath,
+  safeReadPath,
+} from './core.js';
 import { assertRegistryIdentity } from './edit-grants.js';
 import type { GrantIdentity } from './edit-grants.js';
 import type {
@@ -90,28 +95,19 @@ function validateCreatePath(workspace: string, requested: string, metrics: Telem
   if (lstatExists(target)) {
     reject(metrics, 'destination_exists', `create_file path already exists: ${path}`);
   }
-  let parent = dirname(target);
-  const root = resolve(workspace);
-  while (parent.length > root.length && !lstatExists(parent)) parent = dirname(parent);
-  let relativeParent: string;
   try {
-    relativeParent = relative(realpathSync.native(root), realpathSync.native(parent));
-  } catch {
-    reject(metrics, 'unsafe_destination', `create_file parent cannot be resolved: ${requested}`);
-  }
-  if (relativeParent.startsWith('..') || isAbsolute(relativeParent)) {
-    reject(metrics, 'unsafe_destination', `create_file parent escapes workspace: ${requested}`);
+    assertParentWithinWorkspace(workspace, target);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    reject(
+      metrics,
+      'unsafe_destination',
+      message.includes('escapes workspace')
+        ? `create_file parent escapes workspace: ${requested}`
+        : `create_file parent cannot be resolved: ${requested}`,
+    );
   }
   return path;
-}
-
-function lstatExists(path: string) {
-  try {
-    lstatSync(path);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function assertGrantBinding(

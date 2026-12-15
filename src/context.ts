@@ -141,14 +141,31 @@ function relevanceTerms(task: TaskIR) {
   );
 }
 
+function identifierTokens(value: string) {
+  return (
+    value
+      .replace(/([\p{Ll}\p{N}])([\p{Lu}])/gu, '$1 $2')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  );
+}
+
 function relevance(file: FileRecord, terms: readonly string[]) {
   const path = file.path.toLowerCase();
+  const pathTokens = new Set(identifierTokens(file.path));
+  const symbolTokens = new Set(file.symbols.flatMap((symbol) => identifierTokens(symbol)));
+  const lowerSymbols = file.symbols.map((symbol) => symbol.toLowerCase());
+  const lowerReferences = file.references.map((reference) => reference.toLowerCase());
   return terms.reduce(
     (score, term) =>
       score +
-      (path.includes(term) ? 8 : 0) +
-      (file.symbols.some((symbol) => symbol.toLowerCase().includes(term)) ? 5 : 0) +
-      (file.references.some((reference) => reference.toLowerCase().includes(term)) ? 2 : 0),
+      (pathTokens.has(term) ? 8 : path.includes(term) ? 4 : 0) +
+      (symbolTokens.has(term)
+        ? 5
+        : lowerSymbols.some((symbol) => symbol.includes(term))
+          ? 2
+          : 0) +
+      (lowerReferences.some((reference) => reference.includes(term)) ? 2 : 0),
     file.isTest ? 2 : 0,
   );
 }
@@ -184,7 +201,28 @@ export function repositoryMapForTask(
   return map;
 }
 
+function pythonImportCandidates(importerPath: string, specifier: string) {
+  const leadingDots = specifier.match(/^\.+/)?.[0].length ?? 0;
+  const modulePart = specifier.slice(leadingDots);
+  const segments = modulePart ? modulePart.split('.').filter(Boolean) : [];
+  let base: string;
+  if (leadingDots > 0) {
+    let dir = posix.dirname(importerPath);
+    for (let up = 1; up < leadingDots; up += 1) {
+      dir = posix.dirname(dir);
+    }
+    base = segments.length > 0 ? posix.normalize(posix.join(dir, ...segments)) : dir;
+  } else {
+    base = posix.normalize(segments.join('/'));
+  }
+  if (!base || base === '.' || base.startsWith('..')) return [];
+  return [`${base}.py`, `${base}/__init__.py`];
+}
+
 function localImportCandidates(importerPath: string, specifier: string) {
+  if (extname(importerPath) === '.py') {
+    return pythonImportCandidates(importerPath, specifier);
+  }
   if (!specifier.startsWith('.')) return [];
   const base = posix.normalize(posix.join(posix.dirname(importerPath), specifier));
   const extension = extname(base);
@@ -319,7 +357,20 @@ export class ContextKernel {
       // Initial pages never evict other initial pages. Once the page budget is
       // full, reading further candidates cannot change the selected context.
       if (this.pages.length >= this.task.budget.maxPages) break;
-      this.add(createPage(this.workspace, candidate.file, candidate.reason, this.task));
+      const page = createPage(this.workspace, candidate.file, candidate.reason, this.task);
+      this.add(page);
+      if (
+        !this.pages.some((existing) => existing.id === page.id) &&
+        page.complete !== false
+      ) {
+        // Fall back to a bounded slice around matching task terms instead of
+        // silently dropping a high-priority file that exceeds remaining tokens.
+        this.add(
+          createPage(this.workspace, candidate.file, candidate.reason, this.task, {
+            forceSlice: true,
+          }),
+        );
+      }
     }
     return this.pages;
   }
@@ -356,13 +407,17 @@ export class ContextKernel {
 
   resolve(request: { reason: string; pathHint?: string; symbol?: string }) {
     const hint = request.pathHint?.replaceAll('\\', '/');
-    const base = hint?.replace(/\.(ts|tsx|js|jsx)$/, '');
+    const base = hint?.replace(/\.(ts|tsx|js|jsx|py|go|rs)$/, '');
     const candidates = hint
       ? [
           hint,
-          ...['.ts', '.tsx', '.js', '.jsx'].map((extension) => base + extension),
+          ...['.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rs'].map(
+            (extension) => base + extension,
+          ),
           `${base}/index.ts`,
           `${base}/index.js`,
+          `${base}/__init__.py`,
+          `${base}/mod.rs`,
         ]
       : [];
     const file =

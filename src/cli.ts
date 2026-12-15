@@ -146,12 +146,13 @@ function printResult(result: Awaited<ReturnType<typeof runTask>>, json: boolean)
 export async function executeRun(
   goal: string,
   options: {
-    worker: 'codex' | 'claude' | 'mock' | 'manual';
+    worker: 'codex' | 'claude' | 'openai-compat' | 'mock' | 'manual';
     json?: boolean;
     workspace?: string;
     retainWorktree?: boolean;
     signal?: AbortSignal;
     model?: string;
+    baseUrl?: string;
     reasoningEffort?: string;
     modelPolicy?: string;
     maxBudgetUsd?: number;
@@ -199,10 +200,13 @@ export async function executeRun(
       signal: controller.signal,
       retainWorktree: options.retainWorktree,
       model: options.model,
+      baseUrl: options.baseUrl,
       reasoningEffort:
         options.worker === 'claude'
           ? parseClaudeReasoningEffort(options.reasoningEffort)
-          : parseReasoningEffort(options.reasoningEffort),
+          : options.worker === 'openai-compat'
+            ? options.reasoningEffort
+            : parseReasoningEffort(options.reasoningEffort),
       modelPolicy: options.modelPolicy
         ? parseModelPolicy(options.modelPolicy, '--model-policy')
         : undefined,
@@ -223,11 +227,12 @@ export async function executeRun(
 
 program
   .command('run')
-  .description('Run a task through Codex, Claude Code, mock, or manual handoff')
+  .description('Run a task through Codex, Claude Code, OpenAI-compatible API, mock, or manual handoff')
   .argument('<goal>', 'task goal')
-  .option('--worker <worker>', 'codex, claude, mock, or manual', 'codex')
+  .option('--worker <worker>', 'codex, claude, openai-compat, mock, or manual', 'codex')
   .option('--workspace <path>', 'repository workspace', process.cwd())
   .option('--model <model>', 'override provider model; omit to inherit provider config')
+  .option('--base-url <url>', 'base URL for --worker openai-compat (or LATTICE_OPENAI_BASE_URL)')
   .option(
     '--reasoning-effort <effort>',
     'provider effort; Claude supports low, medium, high, xhigh, and max',
@@ -243,7 +248,7 @@ program
   .option('--no-verified-cache', 'disable exact verified-patch reuse')
   .option('--no-apply', 'verify only; do not apply the verified patch to the workspace')
   .action(async (goal, options) => {
-    if (!['claude', 'codex', 'mock', 'manual'].includes(options.worker)) {
+    if (!['claude', 'codex', 'openai-compat', 'mock', 'manual'].includes(options.worker)) {
       throw new Error(`unsupported worker: ${options.worker}`);
     }
     await executeRun(goal, options);
@@ -425,7 +430,7 @@ async function codexIntegrationView(workspace: string, checkVersion = false) {
     },
     mode: bridgeActive ? 'mcp-assisted-context' : 'passive-index-only',
     limitation:
-      'Lattice-first hooks require one context-tool attempt before the first ordinary repository tool in each turn; later native reads and edits are not transparently routed through Lattice or Aegis.',
+      'Lattice-first hooks require one context-tool attempt before the first ordinary repository tool in each turn; later native reads and edits are not transparently routed through Lattice.',
   };
 }
 
@@ -449,7 +454,7 @@ function printCodexIntegrationView(
   console.log(
     `Repository: ${view.repository.safe ? view.repository.root : 'no safe repository detected'}`,
   );
-  console.log(`Terra indexed files: ${view.sidecar.state?.indexedFiles ?? 0}`);
+  console.log(`Lattice indexed files: ${view.sidecar.state?.indexedFiles ?? 0}`);
   console.log(
     `Bridge: ${view.bridge.active ? 'active' : view.bridge.configured ? 'configured, not observed' : 'unavailable'}`,
   );
@@ -602,9 +607,10 @@ claudeIntegration
 program
   .command('benchmark')
   .description('Run a benchmark (mock is local and makes no model call)')
-  .option('--worker <worker>', 'mock, claude, or codex', 'mock')
+  .option('--worker <worker>', 'mock, claude, codex, or openai-compat', 'mock')
   .option('--workspace <path>', 'artifact workspace', process.cwd())
   .option('--model <model>', 'override provider model; omit to inherit provider config')
+  .option('--base-url <url>', 'base URL for --worker openai-compat (or LATTICE_OPENAI_BASE_URL)')
   .option(
     '--reasoning-effort <effort>',
     'provider effort; Claude supports low, medium, high, xhigh, and max',
@@ -617,8 +623,8 @@ program
   )
   .option('--json')
   .action(async (options) => {
-    if (!['mock', 'claude', 'codex'].includes(options.worker)) {
-      throw new Error('worker must be mock, claude, or codex');
+    if (!['mock', 'claude', 'codex', 'openai-compat'].includes(options.worker)) {
+      throw new Error('worker must be mock, claude, codex, or openai-compat');
     }
     const output = await runResetTokenBenchmark(
       resolve(options.workspace),
@@ -627,10 +633,13 @@ program
       undefined,
       {
         model: options.model,
+        baseUrl: options.baseUrl,
         reasoningEffort:
           options.worker === 'claude'
             ? parseClaudeReasoningEffort(options.reasoningEffort)
-            : parseReasoningEffort(options.reasoningEffort),
+            : options.worker === 'openai-compat'
+              ? options.reasoningEffort
+              : parseReasoningEffort(options.reasoningEffort),
         modelPolicy: options.modelPolicy
           ? parseModelPolicy(options.modelPolicy, '--model-policy')
           : undefined,

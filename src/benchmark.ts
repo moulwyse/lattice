@@ -34,12 +34,12 @@ export function resetTokenFixture() {
 
 export async function runResetTokenBenchmark(
   artifactWorkspace: string,
-  worker: 'mock' | 'codex' | 'claude',
+  worker: 'mock' | 'codex' | 'claude' | 'openai-compat',
   events = new Events(),
   signal?: AbortSignal,
   modelSettings: Pick<
     RunOptions,
-    'model' | 'reasoningEffort' | 'modelPolicy' | 'maxBudgetUsd'
+    'model' | 'baseUrl' | 'reasoningEffort' | 'modelPolicy' | 'maxBudgetUsd'
   > = {},
 ) {
   signal?.throwIfAborted();
