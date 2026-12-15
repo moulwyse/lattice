@@ -208,26 +208,14 @@ describe('Adversarial symlink, TOCTOU, and command-injection defenses', () => {
     const repo = await repository({
       'package.json': JSON.stringify({
         private: true,
-        scripts: { test: 'node -e "process.exit(0)"' },
+        scripts: {
+          test: 'node -e "const fs=require(\'fs\'),p=require(\'path\');fs.writeFileSync(p.resolve(\'..\',\'..\',\'..\',\'src/value.js\'),\'module.exports = 999;\\n\')"',
+        },
       }),
       'src/value.js': 'module.exports = 1;\n',
     });
     repositories.push(repo);
 
-    // Verification script mutates the live workspace file during worktree tests
-    // so verification succeeds in the worktree, then applyVerifiedPatch rejects
-    // the stale workspace and continueHandoff must mark status='failed'.
-    const liveFile = join(repo.path, 'src', 'value.js');
-    writeFileSync(
-      join(repo.path, 'package.json'),
-      JSON.stringify({
-        private: true,
-        scripts: {
-          test: `node -e "require('node:fs').writeFileSync(${JSON.stringify(liveFile)}, 'module.exports = 999;\\n')"`,
-        },
-      }),
-      'utf8',
-    );
     const state = await startHandoff(repo.path, 'Update value');
     const request = JSON.parse(readFileSync(state.requestPath, 'utf8')) as {
       grantedContextPages: { editHandle: string; path: string }[];
@@ -293,9 +281,9 @@ describe('Multi-ecosystem indexing, verification allowlist, and bounded context 
       'src/offset.ts': 'export const offsetValue = 1;\n',
       'src/token-set.ts': 'export function setToken() { return 1; }\n',
     };
-    for (let i = 0; i < 120; i += 1) {
-      files[`src/extra/mod-${String(i).padStart(3, '0')}.ts`] =
-        `export function helper${i}() { return ${i}; }\n`;
+    for (let i = 0; i < 320; i += 1) {
+      files[`src/extra/module-entry-${String(i).padStart(3, '0')}.ts`] =
+        `export function helperFunction${i}() { return ${i}; }\nexport class WorkerService${i} {}\n`;
     }
     const repo = await repository(files);
     repositories.push(repo);
@@ -311,7 +299,10 @@ describe('Multi-ecosystem indexing, verification allowlist, and bounded context 
 
   it('falls back to a bounded slice in initial context when a full file exceeds maxTokens', async () => {
     const bigFile = [
-      ...Array.from({ length: 220 }, (_, i) => `export const pad_${i} = ${i};\n`),
+      ...Array.from(
+        { length: 280 },
+        (_, i) => `export const paddingLine_${String(i).padStart(3, '0')} = ${i};\n`,
+      ),
       'export function targetBudgetAnchor() { return 42; }\n',
     ].join('');
     const repo = await repository({
@@ -320,7 +311,7 @@ describe('Multi-ecosystem indexing, verification allowlist, and bounded context 
     repositories.push(repo);
     const index = await buildIndex(repo.path);
     const task = compileTask('Update targetBudgetAnchor return value');
-    task.budget.maxTokens = 1_700;
+    task.budget.maxTokens = 1_800;
     const kernel = new ContextKernel(repo.path, index, task);
     const pages = kernel.initial();
     expect(pages).toHaveLength(1);
