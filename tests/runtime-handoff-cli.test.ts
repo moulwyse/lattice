@@ -302,7 +302,7 @@ describe('verification evidence and runtime persistence', () => {
     expect(loadTask(repo.path, result.taskId).status).toBe('passed');
   });
 
-  it('reuses only an exact verified patch and reruns Aegis without a model turn', async () => {
+  it('reuses only an exact verified patch and reruns verification without a model turn', async () => {
     const repo = await repository(fixtureFiles);
     repositories.push(repo);
     const first = await runTask(repo.path, goal, { worker: 'mock' });

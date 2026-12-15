@@ -142,7 +142,7 @@ describe('Git-aware fingerprints', () => {
   });
 });
 
-describe('Aegis transaction engine', () => {
+describe('Lattice transaction engine', () => {
   it('applies a complete replacement in an isolated worktree and leaves source untouched', async () => {
     const repo = await repository({
       'package.json': JSON.stringify({

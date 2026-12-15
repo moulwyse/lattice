@@ -94,7 +94,7 @@ describe('Task compiler', () => {
   });
 });
 
-describe('Terra repository index', () => {
+describe('Lattice repository index', () => {
   it('indexes Unicode and literal Git pathspec characters without losing files', async () => {
     const repo = await repository({
       'src/café.js': 'export const cafe = 1;\n',
@@ -379,7 +379,7 @@ describe('adaptive exact context packs', () => {
   });
 });
 
-describe('Sol context kernel', () => {
+describe('Lattice context kernel', () => {
   it('prioritizes the CommonJS runtime closure and deduplicates TypeScript mirrors', async () => {
     const repo = await repository({
       'package.json': JSON.stringify({
