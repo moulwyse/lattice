@@ -293,7 +293,8 @@ describe('Multi-ecosystem indexing, verification allowlist, and bounded context 
     expect(ranked.indexOf('src/token-set.ts')).toBeLessThan(ranked.indexOf('src/offset.ts'));
 
     const map = repositoryMapForTask(index, task, new Set());
-    expect(JSON.stringify(map).length).toBeLessThanOrEqual(MAX_REPOSITORY_MAP_CHARACTERS + 256);
+    const serializedRows = JSON.stringify(map.map((entry) => [entry.path, entry.symbols]));
+    expect(serializedRows.length).toBeLessThanOrEqual(MAX_REPOSITORY_MAP_CHARACTERS);
     expect(map.length).toBeLessThan(index.files.length);
   });
 
